@@ -1,0 +1,62 @@
+{
+  "context": {
+    "horizon": "swing",
+    "already_holding": false,
+    "account_equity": null,
+    "accepted_risk_pct": null,
+    "entry": null,
+    "invalidation": null,
+    "target": null,
+    "low_cap_or_meme": false
+  },
+  "sentiment": {
+    "score": null,
+    "acceleration": null,
+    "catalyst_quality": null,
+    "as_of": null,
+    "source": null,
+    "evidence": null,
+    "independent": null
+  },
+  "fundamental": {
+    "usage_quality": null,
+    "tokenomics_quality": null,
+    "valuation_quality": null,
+    "team_security_quality": null,
+    "unlock_risk": null,
+    "as_of": null,
+    "source": null,
+    "evidence": null,
+    "independent": null
+  },
+  "onchain": {
+    "smart_money_flow": null,
+    "exchange_flow": null,
+    "holder_quality": null,
+    "liquidity_quality": null,
+    "as_of": null,
+    "source": null,
+    "evidence": null,
+    "independent": null
+  },
+  "scam": {
+    "unsolicited_contact": false,
+    "relationship_grooming": false,
+    "guaranteed_returns": false,
+    "private_wallet_transfer": false,
+    "unverified_platform": false,
+    "withdrawal_blocked": false,
+    "advance_fee_to_withdraw": false,
+    "seed_or_private_key_requested": false,
+    "remote_access_requested": false,
+    "recovery_fee_requested": false,
+    "pump_group_urgency": false,
+    "honeypot_or_sell_blocked": false,
+    "dangerous_contract_permissions": false,
+    "unlocked_or_removable_lp": false,
+    "severe_holder_concentration": false,
+    "wash_trading_or_fake_volume": false,
+    "notes": []
+  }
+}
+

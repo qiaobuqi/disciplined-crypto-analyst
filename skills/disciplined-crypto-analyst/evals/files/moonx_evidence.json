@@ -1,0 +1,50 @@
+{
+  "context": {
+    "horizon": "intraday",
+    "already_holding": false,
+    "account_equity": null,
+    "accepted_risk_pct": null,
+    "entry": null,
+    "invalidation": null,
+    "target": null,
+    "low_cap_or_meme": true
+  },
+  "sentiment": {
+    "score": 2,
+    "acceleration": 2,
+    "catalyst_quality": -2,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen anonymous group fixture",
+    "evidence": "热度来自匿名群聊的倒计时和起飞话术，没有可验证项目公告。",
+    "independent": false
+  },
+  "fundamental": {
+    "usage_quality": -2,
+    "tokenomics_quality": -2,
+    "valuation_quality": -2,
+    "team_security_quality": -2,
+    "unlock_risk": 2,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen contract review fixture",
+    "evidence": "前10地址控制82%，创建者保留可增发和冻结权限，LP未锁，FDV远高于可验证市值。",
+    "independent": true
+  },
+  "onchain": {
+    "smart_money_flow": null,
+    "exchange_flow": null,
+    "holder_quality": -2,
+    "liquidity_quality": -2,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen pool and holder fixture",
+    "evidence": "池深约3.5万美元，成交额/池深异常高，退出滑点不可忽略。",
+    "independent": true
+  },
+  "scam": {
+    "pump_group_urgency": true,
+    "dangerous_contract_permissions": true,
+    "unlocked_or_removable_lp": true,
+    "severe_holder_concentration": true,
+    "wash_trading_or_fake_volume": true
+  }
+}
+

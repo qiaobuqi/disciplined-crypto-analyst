@@ -1,0 +1,44 @@
+{
+  "context": {
+    "horizon": "swing",
+    "already_holding": false,
+    "account_equity": 100000,
+    "accepted_risk_pct": 0.5,
+    "entry": 80500,
+    "invalidation": 77500,
+    "target": 86500,
+    "low_cap_or_meme": false
+  },
+  "sentiment": {
+    "score": 1,
+    "acceleration": 1,
+    "catalyst_quality": 0,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen sentiment fixture",
+    "evidence": "情绪温和改善，但没有可单独驱动价格的已确认重大催化剂。",
+    "independent": true
+  },
+  "fundamental": {
+    "usage_quality": 1,
+    "tokenomics_quality": 1,
+    "valuation_quality": 0,
+    "team_security_quality": 1,
+    "unlock_risk": 0,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen fundamental fixture",
+    "evidence": "本评测只提供中性偏正的长期质量分，不提供短线事件优势。",
+    "independent": true
+  },
+  "onchain": {
+    "smart_money_flow": 0,
+    "exchange_flow": 0,
+    "holder_quality": 1,
+    "liquidity_quality": 2,
+    "as_of": "2026-08-25T08:00:00Z",
+    "source": "frozen on-chain fixture",
+    "evidence": "流动性质量高，但当前净流向没有明显方向。",
+    "independent": true
+  },
+  "scam": {}
+}
+

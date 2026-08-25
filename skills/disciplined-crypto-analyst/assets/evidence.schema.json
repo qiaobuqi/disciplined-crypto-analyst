@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Disciplined Crypto Analyst manual evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "score": {"type": ["number", "null"], "minimum": -2, "maximum": 2},
+    "timestamp": {"type": ["string", "null"]},
+    "source": {"type": ["string", "null"]}
+  },
+  "properties": {
+    "context": {
+      "type": "object",
+      "properties": {
+        "horizon": {"enum": ["scalp", "intraday", "swing", "position", null]},
+        "already_holding": {"type": ["boolean", "null"]},
+        "account_equity": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "accepted_risk_pct": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "entry": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "invalidation": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "target": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "low_cap_or_meme": {"type": "boolean"}
+      }
+    },
+    "sentiment": {
+      "type": "object",
+      "properties": {
+        "score": {"$ref": "#/$defs/score"},
+        "acceleration": {"$ref": "#/$defs/score"},
+        "catalyst_quality": {"$ref": "#/$defs/score"},
+        "as_of": {"$ref": "#/$defs/timestamp"},
+        "source": {"$ref": "#/$defs/source"},
+        "evidence": {"type": ["string", "null"]},
+        "independent": {"type": ["boolean", "null"]}
+      }
+    },
+    "fundamental": {
+      "type": "object",
+      "properties": {
+        "usage_quality": {"$ref": "#/$defs/score"},
+        "tokenomics_quality": {"$ref": "#/$defs/score"},
+        "valuation_quality": {"$ref": "#/$defs/score"},
+        "team_security_quality": {"$ref": "#/$defs/score"},
+        "unlock_risk": {"$ref": "#/$defs/score"},
+        "as_of": {"$ref": "#/$defs/timestamp"},
+        "source": {"$ref": "#/$defs/source"},
+        "evidence": {"type": ["string", "null"]},
+        "independent": {"type": ["boolean", "null"]}
+      }
+    },
+    "onchain": {
+      "type": "object",
+      "properties": {
+        "smart_money_flow": {"$ref": "#/$defs/score"},
+        "exchange_flow": {"$ref": "#/$defs/score"},
+        "holder_quality": {"$ref": "#/$defs/score"},
+        "liquidity_quality": {"$ref": "#/$defs/score"},
+        "as_of": {"$ref": "#/$defs/timestamp"},
+        "source": {"$ref": "#/$defs/source"},
+        "evidence": {"type": ["string", "null"]},
+        "independent": {"type": ["boolean", "null"]}
+      }
+    },
+    "scam": {
+      "type": "object",
+      "properties": {
+        "unsolicited_contact": {"type": "boolean"},
+        "relationship_grooming": {"type": "boolean"},
+        "guaranteed_returns": {"type": "boolean"},
+        "private_wallet_transfer": {"type": "boolean"},
+        "unverified_platform": {"type": "boolean"},
+        "withdrawal_blocked": {"type": "boolean"},
+        "advance_fee_to_withdraw": {"type": "boolean"},
+        "seed_or_private_key_requested": {"type": "boolean"},
+        "remote_access_requested": {"type": "boolean"},
+        "recovery_fee_requested": {"type": "boolean"},
+        "pump_group_urgency": {"type": "boolean"},
+        "honeypot_or_sell_blocked": {"type": "boolean"},
+        "dangerous_contract_permissions": {"type": "boolean"},
+        "unlocked_or_removable_lp": {"type": "boolean"},
+        "severe_holder_concentration": {"type": "boolean"},
+        "wash_trading_or_fake_volume": {"type": "boolean"},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
+

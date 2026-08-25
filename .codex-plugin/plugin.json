@@ -1,0 +1,28 @@
+{
+  "name": "disciplined-crypto-analyst",
+  "version": "0.1.0",
+  "description": "Evidence-based, read-only cryptocurrency market and scam-risk analysis.",
+  "author": {
+    "name": "Max",
+    "url": "https://github.com/qiaobuqi"
+  },
+  "homepage": "https://github.com/qiaobuqi/disciplined-crypto-analyst",
+  "repository": "https://github.com/qiaobuqi/disciplined-crypto-analyst",
+  "license": "MIT",
+  "keywords": [
+    "cryptocurrency",
+    "market-analysis",
+    "risk-management",
+    "scam-detection"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Disciplined Crypto Analyst",
+    "shortDescription": "Read-only crypto analysis with explicit evidence and risk controls.",
+    "longDescription": "Analyze crypto markets, derivatives, order flow, on-chain evidence, token quality, and scam warning signs without placing trades or accessing wallets.",
+    "developerName": "Max",
+    "category": "Productivity",
+    "capabilities": [],
+    "defaultPrompt": "Use Disciplined Crypto Analyst to review this crypto asset with evidence, invalidation conditions, and a risk-controlled plan."
+  }
+}

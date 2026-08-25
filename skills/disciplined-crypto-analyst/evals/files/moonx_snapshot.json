@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-08-25T08:00:00Z",
+  "asset": {
+    "symbol": "MOONX",
+    "quote": "USDT",
+    "spot_instrument": "DEX pool",
+    "swap_instrument": null,
+    "coingecko_id": null,
+    "network": "solana",
+    "token_address": "MoonXFixture1111111111111111111111111111"
+  },
+  "source_status": {
+    "geckoterminal_pools": {"status": "ok", "source": "frozen GeckoTerminal fixture", "as_of": "2026-08-25T08:00:00Z"},
+    "dex_candles": {"status": "ok", "source": "frozen DEX fixture", "as_of": "2026-08-25T08:00:00Z"}
+  },
+  "market": {"last_price": 0.0042, "change_24h_pct": 42.0},
+  "timeframes": {
+    "1H": {
+      "candles": [],
+      "indicators": {
+        "confirmed_candles": 80,
+        "last_close": 0.0042,
+        "ema20": 0.0035,
+        "ema50": 0.0028,
+        "ema20_slope_pct": 12.0,
+        "rsi14": 82.0,
+        "atr14": 0.0005,
+        "atr_pct": 11.9,
+        "volume_z20": 2.6,
+        "return_24bars_pct": 55.0,
+        "trend": "up",
+        "structure": "higher_highs_lows",
+        "support_20": 0.0027,
+        "resistance_20": 0.0045,
+        "range_position": 0.83
+      }
+    }
+  },
+  "derivatives": {},
+  "orderbook": {},
+  "onchain": {
+    "primary_pool": {
+      "pool_address": "MoonXPoolFixture111111111111111111111111",
+      "name": "MOONX/USDC",
+      "reserve_usd": 35000,
+      "fdv_usd": 100000000,
+      "market_cap_usd": 5000000,
+      "volume_24h_usd": 900000,
+      "transactions_24h": {"buys": 4200, "sells": 3900},
+      "price_change_24h_pct": 42.0
+    }
+  }
+}
+
