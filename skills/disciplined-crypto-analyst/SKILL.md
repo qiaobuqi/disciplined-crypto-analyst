@@ -2,7 +2,7 @@
 name: disciplined-crypto-analyst
 description: >
   Evidence-based, read-only cryptocurrency trading assistant for chart analysis,
-  derivatives positioning, order flow, sentiment, on-chain/whale activity, altcoin
+  Fibonacci retracements, relative volume, derivatives positioning, order flow, sentiment, on-chain/whale activity, altcoin
   quality, pump-and-dump warning signs, relationship-investment scams (pig-butchering),
   and trade-risk planning. Use this skill whenever the user asks whether a crypto asset
   is worth trading, wants BTC/ETH/altcoin/memecoin analysis, asks about long-vs-short
@@ -11,7 +11,8 @@ description: >
   review—even if they only say “分析这个币”, “会不会拉盘”, “多空怎么看”, “山寨币能买吗”,
   “是不是杀猪盘”, or “给个交易建议”. Do not use it to place orders, manage wallets,
   promise returns, or provide personalized regulated financial advice.
-compatibility: Python 3.10+ and internet access for the bundled public-data collector. Live collection uses read-only OKX and CoinGecko/GeckoTerminal endpoints and requires no trading credentials. Other installed crypto-data skills may be used as additional sources.
+metadata:
+  compatibility: Python 3.10+ with internet access. Uses public read-only data without trading credentials.
 license: MIT
 ---
 
@@ -82,8 +83,23 @@ For common OKX spot/perpetual assets, collect a public snapshot:
 ```bash
 python scripts/market_snapshot.py \
   --symbol BTC --quote USDT --coingecko-id bitcoin \
-  --timeframes 1H,4H --output /tmp/btc-snapshot.json
+  --timeframes 1H,4H,1D --output /tmp/btc-snapshot.json
 ```
+
+For BTC, LINK, AAVE and ETH intraday reviews (including scheduled briefs), use
+CoinGecko IDs bitcoin, chainlink, aave and ethereum respectively. Use a fresh output
+directory per run. Check OKX ticker time against the current clock before quoting it.
+Use 1D for background, 4H for structure and retracements, and 1H for execution.
+Follow the intraday section of `references/methodology.md` and the compact format in
+`references/report-template.md`. Include the 4H anchors and levels even in short updates.
+
+For these four assets, the default collector also fetches flows, usage, fees and
+dated news candidates. Read `public_evidence` and check the source statuses. Use
+the **Supplementary evidence** rules in `references/data-sources.md`. Open the
+underlying news or announcement, check for updates and score only verified events.
+Use `--evidence` for that review. Run the analyzer even for scheduled briefs and
+report its actual weighted coverage, the flow scope and the main evidence gap.
+Refresh quotes after a long news review. Use `--market-only` for price-only requests.
 
 For a broad OKX/Binance market screen, first scan CoinGecko's top market-cap universe:
 
@@ -112,7 +128,11 @@ python scripts/analyze_snapshot.py \
   --report-output /tmp/btc-report.md
 ```
 
-Optionally render the price/EMA/volume chart:
+For a price scenario, add `--levels ENTRY STOP TARGET` to analyze_snapshot.py.
+Choose these from the chart first. The script checks direction and gross reward/risk
+without requiring an account balance. Omit --evidence when no manual evidence exists.
+Save separate results for separate scenarios. For a visual check, render the
+price/EMA/volume chart with the same retracement anchors:
 
 ```bash
 python scripts/render_chart.py \

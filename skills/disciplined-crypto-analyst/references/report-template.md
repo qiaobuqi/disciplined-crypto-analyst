@@ -1,5 +1,21 @@
 # Required report template
 
+## Compact intraday brief
+
+For recurring or multi-asset intraday requests, lead with the best-supported direction
+and whether a trigger has completed. Give exchange, quote, Beijing ticker time and
+last closed 1H/4H times. For each coin show live price, daily and 4H bias, 1H
+turnover multiple, contract taker ratio and matching 24h OI change. Include a compact
+4H start → end and 38.2% / 50% / 61.8% table. Explain the most relevant overlap or
+conflict. Distinguish a watch scenario from a live trigger. Show the condition,
+reference entry, stop, first target and gross R multiple where supportable.
+Flag weak coverage and invalidated setups. State material gaps once for the group.
+For BTC, LINK, AAVE and ETH give weighted coverage per asset, signed flow with unit,
+scope and interval, weekly usage and fee trends, and a dated, linked event or an
+explicit gap. Give news status and explain any conflict with the intraday signal.
+
+## Full review
+
 Use the user's language.
 
 ```markdown

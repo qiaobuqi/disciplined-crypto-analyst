@@ -8,9 +8,10 @@ import json
 import math
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 
 WEIGHTS = {
@@ -137,7 +138,7 @@ def score_technical(indicators: dict[str, Any]) -> tuple[float | None, list[str]
             score -= 8
             bear.append(f"RSI14={rsi:.1f}，动量偏弱")
     volume_z = num(indicators.get("volume_z20"))
-    ret = num(indicators.get("return_24bars_pct"))
+    ret = num(indicators.get("bar_change_pct"))
     if volume_z is not None and ret is not None:
         if volume_z >= 1 and ret > 0:
             score += min(15, volume_z * 5)
@@ -164,7 +165,7 @@ def score_derivatives(snapshot: dict[str, Any], indicators: dict[str, Any]) -> t
     bear: list[str] = []
     contradictions: list[str] = []
     oi = num(data.get("oi_change_24periods_pct"))
-    price_ret = num(indicators.get("return_24bars_pct"))
+    price_ret = num(data.get("spot_change_24h_pct"))
     if oi is not None and price_ret is not None:
         if price_ret > 0 and oi > 1:
             score += 18
@@ -417,21 +418,35 @@ def pre_move_score(snapshot: dict[str, Any], evidence: dict[str, Any], indicator
     return clamp(score, 0, 100), reasons
 
 
+def check_levels(context: dict[str, Any]) -> dict[str, Any] | None:
+    entry, stop, target = (num(context.get(k)) for k in ("entry", "invalidation", "target"))
+    if None in (entry, stop, target):
+        return None
+    if min(entry, stop, target) <= 0 or not (stop < entry < target or target < entry < stop):
+        return {"error": "价格须为正，止损与目标须分处入场价两侧"}
+    return {
+        "side": "多" if stop < entry else "空",
+        "entry": entry, "stop": stop, "target": target,
+        "reward_risk_ratio": abs(target - entry) / abs(entry - stop),
+    }
+
+
 def position_plan(evidence: dict[str, Any], risk_score: float) -> dict[str, Any] | None:
     context = evidence.get("context") or {}
     equity = num(context.get("account_equity"))
     accepted = num(context.get("accepted_risk_pct"))
     entry = num(context.get("entry"))
     invalidation = num(context.get("invalidation"))
-    target = num(context.get("target"))
-    if None in (equity, accepted, entry, invalidation) or equity <= 0 or accepted <= 0 or entry <= 0 or entry == invalidation:
+    levels = check_levels(context) or {}
+    if "error" in levels or None in (equity, accepted, entry, invalidation):
+        return None
+    if min(equity, accepted, entry, invalidation) <= 0 or entry == invalidation:
         return None
     educational_cap = 0.25 if context.get("low_cap_or_meme") or risk_score >= 45 else 0.5
     effective = min(accepted, educational_cap, 1.0)
     risk_capital = equity * effective / 100.0
     distance = abs(entry - invalidation)
     units = risk_capital / distance
-    rr = abs(target - entry) / distance if target is not None else None
     return {
         "requested_risk_pct": accepted,
         "effective_risk_pct": effective,
@@ -439,7 +454,7 @@ def position_plan(evidence: dict[str, Any], risk_score: float) -> dict[str, Any]
         "risk_capital": risk_capital,
         "units": units,
         "notional_at_entry": units * entry,
-        "reward_risk_ratio": rr,
+        "reward_risk_ratio": levels.get("reward_risk_ratio"),
         "downgraded": accepted > effective,
     }
 
@@ -452,6 +467,72 @@ def risk_level(score: float) -> str:
     if score >= 35:
         return "中"
     return "低"
+
+
+def recent_at(stamp, reference, hours):
+    try:
+        published = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        return timedelta(0) <= reference - published <= timedelta(hours=hours)
+    except (AttributeError, ValueError, TypeError):
+        return False
+
+
+def supplement(snapshot, evidence, scores, weights):
+    """Apply partial credit only for measured inputs. Never score raw headlines."""
+    public = snapshot.get("public_evidence")
+    if not public:
+        return []
+    reference = datetime.fromisoformat(snapshot["generated_at"].replace("Z", "+00:00"))
+    sources = public["sources"]
+    notes = []
+    event = evidence.get("sentiment") or {}
+    if scores["sentiment"] is not None:
+        url = urlsplit(str(event.get("source")))
+        if (not recent_at(event.get("as_of"), reference, 72) or not event.get("evidence")
+                or url.scheme != "https" or not url.hostname or event.get("independent") is not True
+                or num(event.get("score")) is None):
+            scores["sentiment"] = None
+            notes.append("消息缺少独立核实或超出72小时，仅作背景")
+        else:
+            weights["sentiment"] *= 0.5
+    for domain, hours, fields in (
+        ("fundamental", 168, ("usage_quality", "tokenomics_quality", "valuation_quality",
+                              "team_security_quality", "unlock_risk")),
+        ("onchain", 24, ("smart_money_flow", "exchange_flow", "holder_quality", "liquidity_quality")),
+    ):
+        manual = evidence.get(domain) or {}
+        if scores[domain] is None or not manual_provenance(manual):
+            continue
+        if not recent_at(manual["as_of"], reference, hours) or not manual.get("evidence") or manual.get("independent") is not True:
+            scores[domain] = None
+            notes.append(f"{domain} 手工数据过期或缺少独立证据，改用可用的公开指标")
+        else:
+            weights[domain] *= sum(num(manual.get(key)) is not None for key in fields) / len(fields)
+    if public["symbol"] != snapshot["asset"]["symbol"] or not recent_at(public["collected_at"], reference, 1):
+        notes.append("补充数据标的或采集时间不匹配")
+        return notes
+    yesterday = (reference - timedelta(days=1)).date().isoformat()
+    current_day = public["day_utc"] == yesterday
+    usage = []
+    if current_day and scores["fundamental"] is None:
+        for key in ("fees", "activity"):
+            if key in public and sources[key]["status"] == "ok":
+                current, prior = public[key]["last_7d"], public[key]["prior_7d"]
+                usage.append(100 * (current - prior) / (current + prior))
+        if usage:
+            scores["fundamental"] = sum(usage) / len(usage)
+            weights["fundamental"] *= len(usage) / 4
+    flow = public.get("flow")
+    if flow and scores["onchain"] is None and sources["flow"]["status"] == "ok":
+        if flow["kind"] == "exchange" and current_day:
+            scores["onchain"] = -100 * flow["net_usd"] / (flow["in_usd"] + flow["out_usd"])
+            weights["onchain"] *= 0.5
+        elif flow["kind"] == "pool" and flow["count"] >= 10 and recent_at(flow["end"], reference, 1):
+            scores["onchain"] = 100 * flow["net_usd"] / (flow["buy_usd"] + flow["sell_usd"])
+            weights["onchain"] *= 0.25
+    if not current_day:
+        notes.append("上一个完整 UTC 日的数据尚未更新")
+    return notes
 
 
 def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timeframe: str | None) -> dict[str, Any]:
@@ -468,19 +549,24 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
         "onchain": onchain,
         "sentiment": sentiment,
     }
-    available_weight = sum(WEIGHTS[key] for key, value in domain_scores.items() if value is not None)
+    weights = WEIGHTS.copy()
+    evidence_notes = supplement(snapshot, evidence, domain_scores, weights)
+    used = {key: weight for key, weight in weights.items() if domain_scores[key] is not None}
+    available_weight = sum(used.values())
     composite = (
-        sum(domain_scores[key] * WEIGHTS[key] for key in WEIGHTS if domain_scores[key] is not None) / available_weight
+        sum(domain_scores[key] * weight for key, weight in used.items()) / available_weight
         if available_weight
         else 0.0
     )
     coverage = available_weight / sum(WEIGHTS.values())
     scam = scam_assessment(snapshot, evidence)
     risk, risk_notes = market_risk(snapshot, evidence, indicators, scam)
-    pre_move, pre_move_reasons = pre_move_score(snapshot, evidence, indicators)
+    pre_move_evidence = evidence if domain_scores["sentiment"] is not None else {**evidence, "sentiment": {}}
+    pre_move, pre_move_reasons = pre_move_score(snapshot, pre_move_evidence, indicators)
     position = position_plan(evidence, risk)
     non_technical = sum(value is not None for key, value in domain_scores.items() if key != "technical")
-    rr = (position or {}).get("reward_risk_ratio")
+    levels = check_levels(evidence.get("context") or {})
+    rr = (levels or {}).get("reward_risk_ratio")
     if technical is not None and derivatives is not None:
         if technical >= 20 and derivatives <= -10:
             contradictions.append("技术结构偏多，但衍生品/主动成交偏空，跨域信号冲突")
@@ -493,20 +579,36 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
         context.get("low_cap_or_meme")
         and (not asset.get("network") or not asset.get("token_address") or not primary_pool.get("pool_address"))
     )
+    sources = snapshot.get("source_status") or {}
+    invalid_market = any(
+        sources.get(key, {}).get("status", "ok") != "ok"
+        for key in ("okx_ticker", "okx_candles_1H", "okx_candles_4H")
+    )
+    if invalid_market or identity_gap:
+        levels = None
 
     if scam["critical_flags"] or risk >= 75:
         recommendation = "AVOID"
         recommendation_cn = "规避"
+    elif invalid_market:
+        recommendation = "WATCH"
+        recommendation_cn = "仅观察（行情缺失或过期）"
+    elif levels and ("error" in levels or rr < 2 - 1e-10):
+        recommendation = "WATCH"
+        recommendation_cn = "仅观察（价位无效或收益风险比不足）"
     elif identity_gap or coverage < 0.45 or technical is None or non_technical == 0:
         recommendation = "WATCH"
         recommendation_cn = "仅观察"
     elif composite >= 25:
-        if coverage < 0.65:
+        if snapshot.get("public_evidence") and not levels:
+            recommendation = "WATCH"
+            recommendation_cn = "仅观察（等待结构位和盈亏比确认）"
+        elif coverage < 0.65:
             recommendation = "WATCH"
             recommendation_cn = "仅观察（证据覆盖不足）"
-        elif rr is not None and rr < 2:
+        elif levels and levels["side"] != "多":
             recommendation = "WATCH"
-            recommendation_cn = "仅观察（收益风险比不足）"
+            recommendation_cn = "仅观察（方向冲突或收益风险比不足）"
         else:
             recommendation = "CONDITIONAL_LONG"
             recommendation_cn = "条件成立才考虑"
@@ -518,6 +620,8 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
         recommendation_cn = "当前无交易优势"
 
     failed_sources = [key for key, status in (snapshot.get("source_status") or {}).items() if status.get("status") != "ok"]
+    public = snapshot.get("public_evidence") or {}
+    failed_sources.extend(key for key, source in public.get("sources", {}).items() if source["status"] != "ok")
     missing_domains = [key for key, value in domain_scores.items() if value is None]
     weak_manual_independence = any(
         (evidence.get(key) or {}).get("independent") is False
@@ -544,6 +648,9 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
         "confidence": confidence,
         "composite_score": round(composite, 2),
         "coverage": round(coverage, 4),
+        "coverage_weights": used,
+        "public_evidence": public,
+        "evidence_notes": evidence_notes,
         "domain_scores": {key: None if value is None else round(value, 2) for key, value in domain_scores.items()},
         "risk_score": round(risk, 2),
         "risk_level": risk_level(risk),
@@ -559,12 +666,15 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
         "missing_domains": missing_domains,
         "failed_sources": failed_sources,
         "indicators": indicators,
+        "timeframe_indicators": {key: block.get("indicators", {}) for key, block in
+                                 (snapshot.get("timeframes") or {}).items()},
+        "scenario": None if recommendation == "AVOID" else levels,
         "market": snapshot.get("market") or {},
         "derivatives": snapshot.get("derivatives") or {},
         "orderbook": snapshot.get("orderbook") or {},
         "onchain": snapshot.get("onchain") or {},
         "context": evidence.get("context") or {},
-        "position_plan": None if recommendation == "AVOID" else position,
+        "position_plan": None if recommendation == "AVOID" or invalid_market else position,
         "manual_evidence": {
             "sentiment": evidence.get("sentiment") or {},
             "fundamental": evidence.get("fundamental") or {},
@@ -577,6 +687,69 @@ def analyze(snapshot: dict[str, Any], evidence: dict[str, Any], requested_timefr
             "缺失数据降低置信度，不能按中性证据处理",
         ],
     }
+
+
+def beijing_time(ts):
+    if not ts:
+        return "未知"
+    return datetime.fromtimestamp(ts / 1000, timezone(timedelta(hours=8))).strftime("%m-%d %H:%M:%S")
+
+
+def chart_notes(analysis):
+    frames = analysis["timeframe_indicators"]
+    trend_names = {"up": "偏多", "mixed": "混合", "down": "偏空"}
+    notes = []
+    for name in ("1D", "4H", "1H"):
+        frame = frames.get(name)
+        if not frame or "error" in frame:
+            continue
+        trend = trend_names.get(frame.get("trend"), "未知")
+        notes.append(f"- {name} {trend}，收盘 {fmt(frame.get('last_close'), 4)}，"
+                     f"成交额为此前20根均值的 {fmt(frame.get('quote_volume_ratio20'))} 倍")
+    primary = analysis["primary_timeframe"]
+    fib = analysis["indicators"].get("fibonacci")
+    if fib:
+        prices = " / ".join(f"{label} {price:,.4f}" for label, price in fib["levels"].items())
+        notes.append(f"- {primary} 近20根区间（北京时间开盘）"
+                     f"{beijing_time(fib['start_ts'])} {fib['start_price']:,.4f} → "
+                     f"{beijing_time(fib['end_ts'])} {fib['end_price']:,.4f}")
+        notes.append(f"- 回撤 {prices}，终点后已收 {fib['bars_after_end']} 根")
+    return notes
+
+
+def public_notes(analysis):
+    data = analysis.get("public_evidence")
+    if not data:
+        return []
+    lines = ["", "## 链上资金、基本面与消息", f"- 日数据截至 {data['day_utc']}（UTC）"]
+    sources = data["sources"]
+    for key, label in (("activity", "每日活跃地址数之和"), ("fees", "美元费用合计")):
+        if key in data:
+            stat = data[key]
+            lines.append(f"- 近7天{label} {stat['last_7d']:,.0f}，较前7天 {stat['change_pct']:+.2f}% "
+                         f"[来源]({sources[key]['url']})")
+    flow = data.get("flow")
+    if flow:
+        if flow["kind"] == "exchange":
+            status = "（初值）" if flow["provisional"] else ""
+            label = f"已标记交易所净流入{status}"
+        else:
+            label = (f"以太坊 Uniswap v3 单池净买入（{flow['count']} 笔，"
+                     f"{flow['start']} 至 {flow['end']}）")
+        lines.append(f"- {label} {flow['net_usd']:+,.0f} USD [来源]({sources['flow']['url']})")
+    event = analysis["manual_evidence"]["sentiment"]
+    reviewed = None
+    if "sentiment" in analysis["coverage_weights"]:
+        reviewed = event["source"].split("?")[0].rstrip("/")
+        lines.append(f"- 已核验消息 {event['as_of']} {event['evidence']} [来源]({event['source']})")
+    else:
+        lines.append("- 未计入消息方向分")
+    pending = [item for item in data["news"] if item["url"].split("?")[0].rstrip("/") != reviewed]
+    for item in pending[:3]:
+        title = item["title"].replace("[", "［").replace("]", "］")
+        lines.append(f"- 待核对原文 {item['published']} [{title}]({item['url']})")
+    lines.extend(f"- {note}" for note in analysis["evidence_notes"])
+    return lines
 
 
 def render_report(analysis: dict[str, Any], snapshot: dict[str, Any]) -> str:
@@ -627,6 +800,16 @@ def render_report(analysis: dict[str, Any], snapshot: dict[str, Any]) -> str:
         trigger = "等待缺失证据补齐、矛盾减少或形成更清晰的结构与收益风险比。"
         invalidation = f"当前观察假设在跌破 {fmt(indicators.get('support_20'))} 或突破 {fmt(indicators.get('resistance_20'))} 后需重新采样。"
 
+    scenario = analysis.get("scenario")
+    scenario_text = "待确定结构位和触发条件"
+    if scenario and "error" in scenario:
+        scenario_text = scenario["error"]
+    elif scenario:
+        ratio = scenario["reward_risk_ratio"]
+        status = "仅观察，低于2R" if ratio < 2 - 1e-10 else "待验证触发条件"
+        scenario_text = (f"参考{scenario['side']} {scenario['entry']}，止损 {scenario['stop']}，"
+                         f"止盈 {scenario['target']}，毛盈亏比 {ratio:.2f}:1，{status}")
+    market = analysis["market"]
     lines = [
         f"# {symbol}/{quote} 交易辅助分析 — {analysis['generated_at']}",
         "",
@@ -639,19 +822,22 @@ def render_report(analysis: dict[str, Any], snapshot: dict[str, Any]) -> str:
         f"- 交易场所/池：{asset.get('spot_instrument') or '未知'}；主池 {primary_pool.get('pool_address') or '未提供'}",
         f"- 周期：{analysis.get('primary_timeframe') or '未知'}；快照时间 {analysis.get('snapshot_generated_at') or '未知'}",
         f"- 已成功来源：{'; '.join(ok_sources) if ok_sources else '无'}",
-        f"- 覆盖率：{analysis['coverage'] * 100:.0f}%；缺失域：{', '.join(missing) if missing else '无'}；失败来源：{', '.join(failed_sources) if failed_sources else '无'}",
+        f"- 覆盖率 {analysis['coverage']:.2%}，缺失域 {', '.join(missing) if missing else '无'}，失败来源 {', '.join(failed_sources) if failed_sources else '无'}",
+        *public_notes(analysis),
         "",
         "## 图表与关键价位",
+        f"- OKX 现货 {market.get('last_price')} {quote}，北京时间 {beijing_time(market.get('okx_ts'))}",
+        *chart_notes(analysis),
         f"- 趋势/结构：{indicators.get('trend', '未知')} / {indicators.get('structure', '未知')}；EMA20 {fmt(indicators.get('ema20'))}，EMA50 {fmt(indicators.get('ema50'))}",
         f"- 动量/成交量/波动：RSI14 {fmt(indicators.get('rsi14'))}；成交额z值 {fmt(indicators.get('volume_z20'))}；ATR {fmt(indicators.get('atr_pct'), suffix='%')}",
         f"- 支撑/阻力：近20期 {fmt(indicators.get('support_20'))} / {fmt(indicators.get('resistance_20'))}",
         f"- 失效条件：{invalidation}",
         "",
         "## 多空博弈与资金流",
-        f"- OI 与价格关系：价格24期变化 {fmt(indicators.get('return_24bars_pct'), suffix='%')}；OI变化 {fmt(derivatives.get('oi_change_24periods_pct'), suffix='%')}",
+        f"- 近24小时同周期现货变化 {fmt(derivatives.get('spot_change_24h_pct'), suffix='%')}，美元计价 OI 变化 {fmt(derivatives.get('oi_change_24periods_pct'), suffix='%')}",
         f"- 资金费率/多空拥挤：资金费率 {fmt((num(derivatives.get('funding_rate')) or 0) * 100 if num(derivatives.get('funding_rate')) is not None else None, 4, '%')}；账户多空比 {fmt(derivatives.get('long_short_account_ratio'))}",
         f"- 主动买卖/盘口：主动买卖比 {fmt(derivatives.get('taker_buy_sell_ratio'))}；20档盘口不平衡 {fmt(orderbook.get('imbalance'))}（挂单可撤销，仅弱证据）",
-        f"- 巨鲸/链上：{(analysis.get('manual_evidence') or {}).get('onchain', {}).get('evidence') or '未提供独立巨鲸/链上流向证据'}",
+        f"- 巨鲸追踪：{(analysis.get('manual_evidence') or {}).get('onchain', {}).get('evidence') or '未核验单个巨鲸地址'}",
         f"- 异动前兆：{analysis['pre_move_conditions_score']:.0f}/100；这是{analysis['pre_move_interpretation']}。依据：{'；'.join(analysis['pre_move_reasons']) if analysis['pre_move_reasons'] else '暂无'}",
         "",
         "## 资产质量、山寨币与诈骗风险",
@@ -667,7 +853,7 @@ def render_report(analysis: dict[str, Any], snapshot: dict[str, Any]) -> str:
         "## 条件式计划",
         f"- 只有在……才考虑：{trigger}",
         f"- 失效/退出条件：{invalidation}",
-        f"- 目标与收益风险比：计划目标 {fmt(context.get('target'))}；若无法达到至少约2:1，不建立新方向仓位。",
+        f"- {scenario_text}",
         f"- 仓位风险：{position_text}",
         "",
         "## 仍需验证",
@@ -686,6 +872,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--evidence")
     parser.add_argument("--timeframe")
+    parser.add_argument("--levels", type=float, nargs=3, metavar=("ENTRY", "STOP", "TARGET"))
     parser.add_argument("--json-output", required=True)
     parser.add_argument("--report-output", required=True)
     return parser.parse_args()
@@ -695,6 +882,8 @@ def main() -> int:
     args = parse_args()
     snapshot = load_json(args.snapshot, {})
     evidence = load_json(args.evidence, {})
+    if args.levels:
+        evidence.setdefault("context", {}).update(zip(("entry", "invalidation", "target"), args.levels))
     analysis = analyze(snapshot, evidence, args.timeframe)
     report = render_report(analysis, snapshot)
     json_path = Path(args.json_output).expanduser()

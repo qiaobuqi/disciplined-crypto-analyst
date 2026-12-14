@@ -22,6 +22,27 @@ Reweight only across available domains, but do not issue `条件成立才考虑`
 and at least one independent non-technical domain are present. Missing data is not neutral evidence;
 it lowers coverage and confidence.
 
+### Partial coverage in four-asset snapshots
+
+The existing domain weights are ceilings. Each measured usage proxy (address-days,
+fees) earns 5 percentage points. Each contributes 100 × (recent − prior) /
+(recent + prior), averaged across available proxies. Exchange netflow earns 7.5
+points and contributes 100 × (withdrawals − deposits) / gross transfers.
+Single-pool flow earns 3.75 points using 100 × (buys − sells) / gross volume.
+Require at least ten valid trades and a trade in the last hour. Reject missing
+periods and zero baselines. A reviewed news event earns 5 points. Unread titles
+earn zero. Scores are normalized by used weights. Manual fundamental or on-chain
+assessment replaces its automatic counterpart to avoid double counting.
+Require a named source, independent evidence and a timestamp within 7 days for
+manual fundamentals or 24 hours for manual on-chain evidence. Prorate the domain
+weight by populated fields (five fundamental and four on-chain fields). If a
+manual override fails these checks, use the measured public inputs when available.
+
+These partial weights are conservative heuristics for incomplete domain evidence.
+Coverage measures available data, not precision, probability, or forecast quality.
+Treat network activity and fee changes as background. Do not infer token value,
+price momentum or safety from these proxies alone.
+
 ## Technical interpretation
 
 - `close > EMA20 > EMA50` supports an uptrend; the reverse supports a downtrend.
@@ -30,6 +51,33 @@ it lowers coverage and confidence.
 - Volume should confirm a breakout. A price spike on weak or declining volume is fragile.
 - Use only confirmed candles for indicators.
 - Support/resistance from a single venue is approximate, especially for thin tokens.
+
+## Intraday structure and execution
+
+- Quote the live spot ticker separately from the last closed bars. On a new hour,
+  verify the last 1H and 4H opening timestamps against the exchange clock. Refresh
+  quotes older than 3 minutes. With missing or delayed key bars, withhold entry plans.
+- Use the highest high and lowest low of the last 20 closed 4H bars, ordered by time.
+  For ties use the latest occurrence. For each ratio r, calculate end + r × (start − end).
+  Show 38.2%, the conventional 50% midpoint, and 61.8%. Same-bar extremes have unknown
+  order. Treat an endpoint with fewer than two subsequent bars as provisional. If the
+  ticker moves outside the range, label the old range broken and await a new close.
+  Recheck both anchors each run. Rolling out an old high alone cannot confirm a breakout.
+- Compare the last closed bar's quote turnover with the **previous** 20-bar mean.
+  Compare its own open and close for direction. Use the 1H close and a later retest
+  for confirmation. Require above-average turnover for a volume-confirmed break.
+  Label intrabar touches, closed breaks and retests separately. Do not infer their order
+  from a single candle. Use the preceding range when testing a breakout.
+- Use overlaps with prior reaction highs/lows and EMA levels to select a test area.
+  Treat these and Fibonacci as one technical domain. Give a stop beyond the structural
+  invalidation, explain the buffer relative to hourly ATR, and target the next opposing
+  structure. Flag intervening barriers. Use the first credible target when checking 2R.
+  If reward/risk is inadequate, show the shortfall or wait. Never move the stop inward
+  or stretch the target just to pass. If the target is reached before entry, retire the scenario.
+- Compare price and USD OI using hourly observations 24 hours apart. USD OI also
+  varies with valuation. The taker ratio uses the last complete hourly bucket. Missing
+  paired observations mean no price/OI confirmation. Distinguish the latest funding
+  estimate from closed hourly statistics.
 
 ## Derivatives interpretation
 

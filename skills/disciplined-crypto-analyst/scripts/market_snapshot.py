@@ -141,6 +141,25 @@ def parse_candles(rows: list[list[str]]) -> list[dict[str, Any]]:
     return candles
 
 
+def fibonacci_range(confirmed: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Measure retracement from the later extreme of a fixed 20-bar window."""
+    if len(confirmed) < 20:
+        return None
+    window = confirmed[-20:]
+    high = max(window, key=lambda row: (row["high"], row["ts"]))
+    low = min(window, key=lambda row: (row["low"], -row["ts"]))
+    if low["ts"] == high["ts"] or high["high"] <= low["low"]:
+        return None
+    start, end = sorted([(low["ts"], low["low"]), (high["ts"], high["high"])])
+    return {
+        "start_ts": start[0], "start_price": start[1],
+        "end_ts": end[0], "end_price": end[1],
+        "bars_after_end": sum(row["ts"] > end[0] for row in window),
+        "levels": {label: end[1] + ratio * (start[1] - end[1])
+                   for label, ratio in (("38.2%", 0.382), ("50%", 0.5), ("61.8%", 0.618))},
+    }
+
+
 def summarize_timeframe(candles: list[dict[str, Any]]) -> dict[str, Any]:
     confirmed = [c for c in candles if c["confirmed"]]
     if len(confirmed) < 20:
@@ -174,6 +193,7 @@ def summarize_timeframe(candles: list[dict[str, Any]]) -> dict[str, Any]:
         elif recent_high < previous_high and recent_low < previous_low:
             structure = "lower_highs_lows"
     lookback = min(24, len(closes) - 1)
+    baseline = statistics.mean(volumes[-21:-1]) if len(volumes) >= 21 else None
     return {
         "confirmed_candles": len(confirmed),
         "last_confirmed_ts": confirmed[-1]["ts"],
@@ -185,6 +205,9 @@ def summarize_timeframe(candles: list[dict[str, Any]]) -> dict[str, Any]:
         "atr14": atr14,
         "atr_pct": (atr14 / current * 100.0) if atr14 and current else None,
         "volume_z20": zscore(volumes, 20),
+        "quote_volume_ratio20": volumes[-1] / baseline if baseline else None,
+        "bar_change_pct": pct_change(current, confirmed[-1]["open"]),
+        "fibonacci": fibonacci_range(confirmed),
         "return_24bars_pct": pct_change(closes[-1], closes[-1 - lookback]),
         "trend": trend,
         "structure": structure,
@@ -197,6 +220,8 @@ def summarize_timeframe(candles: list[dict[str, Any]]) -> dict[str, Any]:
 def source_call(snapshot: dict[str, Any], section: str, source: str, fn) -> Any:
     try:
         result = fn()
+        if result == [] or result == {}:
+            raise ValueError("empty response")
         snapshot["source_status"][section] = {"status": "ok", "source": source, "as_of": iso_now()}
         return result
     except Exception as exc:  # isolated source failures are part of the output
@@ -207,6 +232,23 @@ def source_call(snapshot: dict[str, Any], section: str, source: str, fn) -> Any:
             "error": f"{type(exc).__name__}: {exc}",
         }
         return None
+
+
+HOUR_MS = 3_600_000
+
+
+def oi_comparison(series, candles, as_of):
+    """Match two completed hourly OI buckets and the same spot candle closes."""
+    end = as_of // HOUR_MS * HOUR_MS - HOUR_MS
+    start = end - 24 * HOUR_MS
+    interest = {row[0]: row[1] for row in series}
+    closes = {c["ts"]: c["close"] for c in candles if c["confirmed"]}
+    return {
+        "oi_start_ts": start,
+        "oi_end_ts": end,
+        "oi_change_24periods_pct": pct_change(interest.get(end), interest.get(start)),
+        "spot_change_24h_pct": pct_change(closes.get(end), closes.get(start)),
+    }
 
 
 def collect(args: argparse.Namespace) -> dict[str, Any]:
@@ -233,6 +275,14 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
         "orderbook": {},
         "onchain": {},
     }
+
+    if not getattr(args, "market_only", False) and not (args.network or args.token_address):
+        if __package__:
+            from .public_evidence import ASSETS, collect_public
+        else:
+            from public_evidence import ASSETS, collect_public
+        if symbol in ASSETS and args.coingecko_id in (None, ASSETS[symbol]):
+            snapshot["public_evidence"] = collect_public(symbol, fetch_json)
 
     for timeframe in [part.strip() for part in args.timeframes.split(",") if part.strip()]:
         rows = source_call(
@@ -266,6 +316,17 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
         )
         snapshot["market"]["change_24h_pct"] = pct_change(snapshot["market"]["last_price"], snapshot["market"]["open_24h"])
 
+    as_of = snapshot["market"].get("okx_ts") or int(time.time() * 1000)
+    for key, hours in (("1H", 1), ("4H", 4)):
+        block = snapshot["timeframes"].get(key)
+        if not block:
+            continue
+        interval = hours * HOUR_MS
+        last_open = as_of // interval * interval - interval
+        times = [row["ts"] for row in block["candles"] if row["confirmed"]]
+        if len(times) < 21 or times[-21:] != list(range(last_open - 20 * interval, last_open + 1, interval)):
+            snapshot["source_status"][f"okx_candles_{key}"]["status"] = "missing_closed_bars"
+            block["indicators"] = {"error": "最新21根已收盘K线不连续或延迟"}
     book_rows = source_call(
         snapshot, "okx_orderbook", "OKX public order book", lambda: okx("/api/v5/market/books", {"instId": spot, "sz": 20})
     )
@@ -305,11 +366,11 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
     )
     if oi_rows:
         series = sorted(([int(row[0]), float(row[1]), float(row[2])] for row in oi_rows), key=lambda row: row[0])
-        recent = series[-24:] if len(series) >= 24 else series
+        hourly = snapshot["timeframes"].get("1H", {}).get("candles", [])
         snapshot["derivatives"].update(
             {
                 "oi_usd": series[-1][1],
-                "oi_change_24periods_pct": pct_change(series[-1][1], recent[0][1]) if recent else None,
+                **oi_comparison(series, hourly, as_of),
                 "oi_volume_latest_usd": series[-1][2],
                 "oi_series_points": len(series),
             }
@@ -332,12 +393,18 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
         "OKX public taker-volume statistics",
         lambda: okx("/api/v5/rubik/stat/taker-volume", {"ccy": symbol, "instType": "CONTRACTS", "period": "1H"}),
     )
+    latest = None
     if taker_rows:
         series = sorted(([int(row[0]), float(row[1]), float(row[2])] for row in taker_rows), key=lambda row: row[0])
-        latest = series[-1]
+        last_hour = as_of // HOUR_MS * HOUR_MS - HOUR_MS
+        latest = next((row for row in series if row[0] == last_hour), None)
+        if not latest:
+            snapshot["source_status"]["okx_taker_volume"]["status"] = "missing_closed_hour"
+    if latest:
         snapshot["derivatives"].update(
             {
                 "taker_sell_volume": latest[1],
+                "taker_ts": latest[0],
                 "taker_buy_volume": latest[2],
                 "taker_buy_sell_ratio": latest[2] / latest[1] if latest[1] else None,
                 "taker_series_points": len(series),
@@ -397,6 +464,11 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
             if parsed:
                 snapshot["onchain"]["primary_pool"] = parsed[0]
 
+    ts = snapshot["market"].get("okx_ts")
+    if not ts or not snapshot["market"].get("last_price") or not -30_000 <= time.time() * 1000 - ts <= 180_000:
+        snapshot["source_status"]["okx_ticker"]["status"] = "missing_or_stale"
+        snapshot["market"]["last_price"] = None
+    snapshot["generated_at"] = iso_now()
     return snapshot
 
 
@@ -405,9 +477,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--symbol", required=True, help="Base symbol, e.g. BTC")
     parser.add_argument("--quote", default="USDT", help="Quote currency, default USDT")
     parser.add_argument("--coingecko-id", help="CoinGecko coin ID, e.g. bitcoin")
+    parser.add_argument("--market-only", action="store_true", help="Skip supplementary public evidence")
     parser.add_argument("--network", help="GeckoTerminal network ID, e.g. solana or eth")
     parser.add_argument("--token-address", help="Token contract/address on --network")
-    parser.add_argument("--timeframes", default="1H,4H", help="Comma-separated OKX bars")
+    parser.add_argument("--timeframes", default="1H,4H,1D", help="Comma-separated OKX bars")
     parser.add_argument("--bars", type=int, default=120, choices=range(50, 301), metavar="50..300")
     parser.add_argument("--output", required=True, help="Output JSON path")
     return parser.parse_args()
@@ -420,6 +493,7 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
     failures = sum(1 for status in snapshot["source_status"].values() if status["status"] != "ok")
+    failures += sum(s["status"] != "ok" for s in snapshot.get("public_evidence", {}).get("sources", {}).values())
     print(json.dumps({"output": str(output), "generated_at": snapshot["generated_at"], "source_failures": failures}, ensure_ascii=False))
     return 0 if snapshot["timeframes"] else 2
 

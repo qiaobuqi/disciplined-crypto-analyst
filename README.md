@@ -48,11 +48,14 @@ $disciplined-crypto-analyst Review ETH using derivatives positioning, spot struc
 
 ## Included tools
 
-- `market_snapshot.py`: collect a read-only market snapshot from public OKX, CoinGecko, and GeckoTerminal endpoints
+- `market_snapshot.py` collects OKX and CoinGecko data, closed-candle turnover, 4H Fibonacci retracements and time-aligned derivatives data
+- `public_evidence.py` adds Coin Metrics flows and activity, DefiLlama fees, GeckoTerminal pool trades and dated news candidates for BTC, ETH, LINK and AAVE
 - `analyze_snapshot.py`: turn a normalized snapshot and evidence into a structured risk report
 - `scan_top200.py`: screen liquid assets with public market data
 - `render_chart.py`: render a deterministic SVG chart from collected data
 - `journal.py`: maintain a local JSONL decision journal and summary
+
+For BTC and ETH, the default snapshot includes exchange transfers measured on-chain. For LINK and AAVE it samples a single Ethereum Uniswap v3 pool with a lower weight. Activity and fees compare two complete UTC weeks of seven days each. News contributes to coverage only after independent review of a dated source within 72 hours. See the [evidence rules](skills/disciplined-crypto-analyst/references/data-sources.md) for the review format. Use `--market-only` to skip the supplementary collection.
 
 The skill keeps source freshness and unavailable evidence explicit. Thin-liquidity assets, anonymous promotions, blocked withdrawals, advance fees, and requests for seed phrases or private keys receive stricter treatment.
 
